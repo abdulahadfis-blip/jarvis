@@ -1,21 +1,18 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect } from "react";
 
-interface Message {
-  role: "user" | "assistant";
-  content: string;
-  id: number;
-}
-
-interface Note {
+type Action = { type: string; label: string; args: string[] };
+type Msg = { id: number; role: "user" | "assistant"; text: string; actions?: Action[] };
+type Reminder = { id: string; text: string; at: number };
+type Note = {
   id: string;
   title: string;
   body: string;
   color: string;
   createdAt: number;
   updatedAt: number;
-}
+};
 
 interface SpeechRecognitionEvent extends Event {
   resultIndex: number;
@@ -46,28 +43,259 @@ declare global {
   }
 }
 
+type Lang = "en" | "uz" | "ru";
+
+const LANGS: Record<Lang, { code: string; name: string }> = {
+  en: { code: "en-US", name: "English" },
+  uz: { code: "uz-UZ", name: "O'zbekcha" },
+  ru: { code: "ru-RU", name: "Русский" },
+};
+
+type Strings = {
+  subtitle: string;
+  talk: string;
+  notes: string;
+  placeholder: string;
+  listening: string;
+  thinking: string;
+  noMic: string;
+  noNet: string;
+  reminders: string;
+  ok: string;
+  due: string;
+  noteSaved: string;
+  newNote: string;
+  noteTitle: string;
+  noteText: string;
+  save: string;
+  noNotes: string;
+  madeBy: string;
+  offline: string;
+  welcome: string;
+  tiles: Record<string, string>;
+  tilePrompts: Record<string, string>;
+};
+
+const T: Record<Lang, Strings> = {
+  en: {
+    subtitle: "Your helper for everyday things",
+    talk: "Talk",
+    notes: "Notes",
+    placeholder: "What can I do for you?",
+    listening: "Listening...",
+    thinking: "Thinking...",
+    noMic: "Voice input isn't supported here. Try Chrome, or just type!",
+    noNet: "No internet right now — notes and reminders still work. Chat needs internet.",
+    reminders: "Reminders",
+    ok: "OK",
+    due: "Reminder",
+    noteSaved: "Note saved!",
+    newNote: "New note",
+    noteTitle: "Title",
+    noteText: "Write here...",
+    save: "Save",
+    noNotes: "No notes yet",
+    madeBy: "Made with love by Ahad for Mom",
+    offline: "You are offline — notes and reminders still work, talking needs internet",
+    welcome:
+      "Hi! I am Jarvis. Tap the microphone and tell me what you need — I can call someone, send a message, find a place, remind you, translate, or save a note. Then tap one big button and it's done!",
+    tiles: {
+      call: "Call",
+      message: "Message",
+      find: "Find place",
+      reminder: "Remind me",
+      translate: "Translate",
+      note: "Note",
+    },
+    tilePrompts: {
+      call: "Call ",
+      message: "Send a WhatsApp message to ",
+      find: "Find ",
+      reminder: "Remind me in 10 minutes to ",
+      translate: "Translate to English: ",
+      note: "Save a note: ",
+    },
+  },
+  uz: {
+    subtitle: "Kundalik ishlar uchun yordamchingiz",
+    talk: "Gapirish",
+    notes: "Yozuvlar",
+    placeholder: "Sizga nima qilish kerak?",
+    listening: "Tinglayapman...",
+    thinking: "O'ylayapman...",
+    noMic: "Ovoz bu yerda ishlamaydi. Chrome-dan foydalaning yoki yozib yuboring!",
+    noNet: "Internet yo'q — yozuvlar va eslatmalar ishlaydi. Gapirish uchun internet kerak.",
+    reminders: "Eslatmalar",
+    ok: "OK",
+    due: "Eslatma",
+    noteSaved: "Yozuv saqlandi!",
+    newNote: "Yangi yozuv",
+    noteTitle: "Sarlavha",
+    noteText: "Bu yerga yozing...",
+    save: "Saqlash",
+    noNotes: "Hozircha yozuv yo'q",
+    madeBy: "Ahad tomonidan onam uchun, sevgi bilan",
+    offline: "Internet yo'q — yozuvlar va eslatmalar ishlaydi, gapirish uchun internet kerak",
+    welcome:
+      "Salom! Men Jarvis. Mikrofonni bosing va nima kerakligini ayting — qo'ng'iroq qilaman, xabar yuboraman, joyni topaman, eslatma qo'yaman, tarjima qilaman yoki yozib qo'yaman. Bitta katta tugmani bosing — va bajariladi!",
+    tiles: {
+      call: "Qo'ng'iroq",
+      message: "Xabar",
+      find: "Joy topish",
+      reminder: "Eslatma",
+      translate: "Tarjima",
+      note: "Yozuv",
+    },
+    tilePrompts: {
+      call: "Qo'ng'iroq qil: ",
+      message: "WhatsApp xabar yubor: ",
+      find: "Top: ",
+      reminder: "10 daqiqadan keyin eslat: ",
+      translate: "Inglizchaga tarjima qil: ",
+      note: "Yozib qo'y: ",
+    },
+  },
+  ru: {
+    subtitle: "Помощник в повседневных делах",
+    talk: "Разговор",
+    notes: "Заметки",
+    placeholder: "Чем помочь?",
+    listening: "Слушаю...",
+    thinking: "Думаю...",
+    noMic: "Голос здесь не работает. Попробуйте Chrome или напишите!",
+    noNet: "Нет интернета — заметки и напоминания работают. Для разговора нужен интернет.",
+    reminders: "Напоминания",
+    ok: "OK",
+    due: "Напоминание",
+    noteSaved: "Заметка сохранена!",
+    newNote: "Новая заметка",
+    noteTitle: "Заголовок",
+    noteText: "Напишите здесь...",
+    save: "Сохранить",
+    noNotes: "Заметок пока нет",
+    madeBy: "Сделано Ахадом для мамы, с любовью",
+    offline: "Нет интернета — заметки и напоминания работают, для разговора нужен интернет",
+    welcome:
+      "Привет! Я Джарвис. Нажмите микрофон и скажите, что нужно — я позвоню, отправлю сообщение, найду место, напомню, переведу или запишу. Одно большое нажатие — и готово!",
+    tiles: {
+      call: "Позвонить",
+      message: "Сообщение",
+      find: "Найти место",
+      reminder: "Напомнить",
+      translate: "Перевести",
+      note: "Заметка",
+    },
+    tilePrompts: {
+      call: "Позвонить: ",
+      message: "Отправить сообщение в WhatsApp: ",
+      find: "Найти: ",
+      reminder: "Напомни через 10 минут: ",
+      translate: "Переведи на английский: ",
+      note: "Запиши: ",
+    },
+  },
+};
+
+const TILE_KEYS = ["call", "message", "find", "reminder", "translate", "note"] as const;
+const TILE_EMOJI: Record<string, string> = {
+  call: "📞",
+  message: "💬",
+  find: "🗺️",
+  reminder: "⏰",
+  translate: "🌐",
+  note: "📝",
+};
+const ACTION_ICON: Record<string, string> = {
+  call: "📞",
+  sms: "💬",
+  whatsapp: "💬",
+  map: "🗺️",
+  search: "🔍",
+  email: "✉️",
+  calendar: "📅",
+  translate: "🌐",
+  note: "📝",
+  reminder: "⏰",
+  open: "🔗",
+};
 const NOTE_COLORS = ["#fef3c7", "#dbeafe", "#dcfce7", "#fce7f3", "#ede9fe", "#fef9c3"];
 
+function actionHref(a: Action): string | null {
+  const first = a.args[0] || "";
+  const second = a.args[1] || "";
+  const third = a.args[2] || "";
+  const digits = (s: string) => s.replace(/[^\d+]/g, "");
+  switch (a.type) {
+    case "call":
+      return `tel:${digits(first)}`;
+    case "sms":
+      return `sms:${digits(first)}?body=${encodeURIComponent(second)}`;
+    case "whatsapp":
+      return `https://wa.me/${digits(first).replace(/^\+/, "")}?text=${encodeURIComponent(second)}`;
+    case "map":
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(first)}`;
+    case "search":
+      return `https://www.google.com/search?q=${encodeURIComponent(first)}`;
+    case "email":
+      return `mailto:${first.trim()}?subject=${encodeURIComponent(second)}&body=${encodeURIComponent(third)}`;
+    case "calendar": {
+      const m = second.match(/(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})/);
+      if (!m) return null;
+      const start = new Date(`${m[1]}T${m[2].padStart(2, "0")}:${m[3]}:00+05:00`);
+      if (isNaN(start.getTime())) return null;
+      const end = new Date(start.getTime() + 60 * 60 * 1000);
+      const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+      return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(first)}&dates=${fmt(start)}/${fmt(end)}`;
+    }
+    case "translate": {
+      const tl = (second || "en").toLowerCase().replace(/[^a-z-]/g, "").slice(0, 7) || "en";
+      return `https://translate.google.com/?sl=auto&tl=${tl}&text=${encodeURIComponent(first)}&op=translate`;
+    }
+    case "open":
+      return first.startsWith("http") ? first : null;
+    default:
+      return null;
+  }
+}
+
 export default function Home() {
-  const [tab, setTab] = useState<"chat" | "notes">("chat");
-  const [messages, setMessages] = useState<Message[]>([
-    { id: 0, role: "assistant", content: "Hi! I'm your AI assistant. Ask me anything, or tap the mic to talk!" },
-  ]);
+  const [tab, setTab] = useState<"talk" | "notes">("talk");
+  const [lang, setLang] = useState<Lang>("en");
+  const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [voiceOn, setVoiceOn] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
   const [online, setOnline] = useState(true);
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [due, setDue] = useState<Reminder | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [editingNote, setEditingNote] = useState<Note | null>(null);
-  const [showNoteEditor, setShowNoteEditor] = useState(false);
+  const [noteTitle, setNoteTitle] = useState("");
+  const [noteBody, setNoteBody] = useState("");
+  const [noteColor, setNoteColor] = useState(NOTE_COLORS[0]);
+  const [hint, setHint] = useState("");
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<Msg[]>([]);
+  const remindersRef = useRef<Reminder[]>([]);
+  const busyRef = useRef(false);
+  const langRef = useRef<Lang>("en");
+
+  const t = T[lang];
 
   useEffect(() => {
-    const saved = localStorage.getItem("ai-assistant-notes");
-    if (saved) { try { setNotes(JSON.parse(saved)); } catch {} }
+    try {
+      const savedLang = localStorage.getItem("jarvis-lang") as Lang | null;
+      if (savedLang === "en" || savedLang === "uz" || savedLang === "ru") {
+        setLang(savedLang);
+        langRef.current = savedLang;
+      }
+      const savedNotes = localStorage.getItem("ai-assistant-notes");
+      if (savedNotes) setNotes(JSON.parse(savedNotes));
+      const savedReminders = localStorage.getItem("jarvis-reminders");
+      if (savedReminders) setReminders(JSON.parse(savedReminders));
+    } catch {}
     setOnline(navigator.onLine);
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
@@ -79,64 +307,122 @@ export default function Home() {
     };
   }, []);
 
-  const saveNotes = useCallback((newNotes: Note[]) => {
-    setNotes(newNotes);
-    localStorage.setItem("ai-assistant-notes", JSON.stringify(newNotes));
-  }, []);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  useEffect(() => {
+    remindersRef.current = reminders;
+    try {
+      localStorage.setItem("jarvis-reminders", JSON.stringify(reminders));
+    } catch {}
+  }, [reminders]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("ai-assistant-notes", JSON.stringify(notes));
+    } catch {}
+  }, [notes]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("jarvis-lang", lang);
+    } catch {}
+    langRef.current = lang;
+  }, [lang]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, busy]);
 
-  const speak = useCallback((text: string) => {
+  // Check reminders every 8 seconds
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const now = Date.now();
+      const dueOne = remindersRef.current.find((r) => r.at <= now);
+      if (dueOne) {
+        setReminders((prev) => prev.filter((r) => r.id !== dueOne.id));
+        setDue(dueOne);
+        speak(dueOne.text);
+      }
+    }, 8000);
+    return () => clearInterval(iv);
+  }, []);
+
+  function speak(text: string) {
     if (!voiceOn || !window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.rate = 1.0; u.pitch = 1.0;
-    window.speechSynthesis.speak(u);
-  }, [voiceOn]);
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = LANGS[langRef.current].code;
+      const voices = window.speechSynthesis.getVoices();
+      const match = voices.find((v) => v.lang.toLowerCase().startsWith(langRef.current));
+      if (match) u.voice = match;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
 
-  const sendMessage = useCallback(async (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed || loading) return;
-    const userMsg: Message = { id: Date.now(), role: "user", content: trimmed };
-    setMessages((prev) => [...prev, userMsg]);
+  function showHint(msg: string) {
+    setHint(msg);
+    setTimeout(() => setHint(""), 3000);
+  }
+
+  async function send(text: string) {
+    const clean = text.trim();
+    if (!clean || busyRef.current) return;
+    const userMsg: Msg = { id: Date.now(), role: "user", text: clean };
+    const history = [...messagesRef.current, userMsg];
+    setMessages(history);
     setInput("");
-    setLoading(true);
+    setBusy(true);
+    busyRef.current = true;
     if (!navigator.onLine) {
-      setMessages((prev) => [...prev, { id: Date.now() + 1, role: "assistant", content: "I'm offline right now! I can still save notes for you — switch to the Notes tab. Connect to internet for AI chat." }]);
-      setLoading(false);
+      setMessages([...history, { id: Date.now() + 1, role: "assistant", text: T[langRef.current].noNet }]);
+      setBusy(false);
+      busyRef.current = false;
       return;
     }
     try {
-      const history = [...messages, userMsg].map((m) => ({ role: m.role, content: m.content }));
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history }),
+        body: JSON.stringify({
+          messages: history.map((m) => ({ role: m.role, content: m.text })),
+          lang: langRef.current,
+        }),
       });
       const data = await res.json();
-      const reply: Message = { id: Date.now() + 1, role: "assistant", content: data.reply || "Hmm, I didn't get that." };
-      setMessages((prev) => [...prev, reply]);
-      speak(reply.content);
+      const reply: Msg = {
+        id: Date.now() + 1,
+        role: "assistant",
+        text: data.reply || "Hmm, I didn't get that.",
+        actions: (data.actions || []) as Action[],
+      };
+      setMessages([...history, reply]);
+      speak(reply.text);
     } catch {
-      setMessages((prev) => [...prev, { id: Date.now() + 1, role: "assistant", content: "Oops! Connection problem. Try again." }]);
+      setMessages([...history, { id: Date.now() + 1, role: "assistant", text: T[langRef.current].noNet }]);
     } finally {
-      setLoading(false);
+      setBusy(false);
+      busyRef.current = false;
     }
-  }, [messages, loading, speak]);
+  }
 
-  const toggleListening = useCallback(() => {
-    if (listening) { recognitionRef.current?.stop(); setListening(false); return; }
+  function listen() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { alert("Voice input isn't supported on this browser. Try Chrome!"); return; }
-    const recognition = new SR();
-    recognition.lang = "en-US";
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
+    if (!SR) {
+      showHint(t.noMic);
+      return;
+    }
+    const rec = new SR();
+    rec.lang = LANGS[lang].code;
+    rec.continuous = false;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
     let finalTranscript = "";
-    recognition.onresult = (event: SpeechRecognitionEvent) => {
+    rec.onresult = (event: SpeechRecognitionEvent) => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
@@ -145,134 +431,276 @@ export default function Home() {
       }
       setInput(finalTranscript + interim);
     };
-    recognition.onerror = () => { setListening(false); };
-    recognition.onend = () => {
+    rec.onerror = () => {
       setListening(false);
-      if (finalTranscript.trim()) sendMessage(finalTranscript);
+      showHint(t.noMic);
     };
-    recognitionRef.current = recognition;
-    recognition.start();
+    rec.onend = () => {
+      setListening(false);
+      if (finalTranscript.trim()) send(finalTranscript);
+      else setInput("");
+    };
+    recognitionRef.current = rec;
+    rec.start();
     setListening(true);
-  }, [listening, sendMessage]);
+  }
 
-  const addNote = () => {
-    setEditingNote({ id: `note-${Date.now()}`, title: "", body: "", color: NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)], createdAt: Date.now(), updatedAt: Date.now() });
-    setShowNoteEditor(true);
-  };
+  function runAction(a: Action) {
+    if (a.type === "note") {
+      const text = a.args[0] || a.label || "";
+      const now = Date.now();
+      setNotes((prev) => [
+        { id: `note-${now}`, title: text.slice(0, 30), body: text, color: NOTE_COLORS[prev.length % NOTE_COLORS.length], createdAt: now, updatedAt: now },
+        ...prev,
+      ]);
+      showHint(t.noteSaved);
+      speak(t.noteSaved);
+      return;
+    }
+    if (a.type === "reminder") {
+      const mins = Math.max(1, Math.round(parseFloat(a.args[1] || "") || 10));
+      const text = a.args[0] || a.label || "";
+      setReminders((prev) => [...prev, { id: String(Date.now()), text, at: Date.now() + mins * 60000 }]);
+      showHint(`${t.reminders}: ${mins} min`);
+      speak(`${t.reminders}: ${text}`);
+      return;
+    }
+    const href = actionHref(a);
+    if (!href) return;
+    if (href.startsWith("http")) window.open(href, "_blank");
+    else window.location.href = href;
+  }
 
-  const saveNote = () => {
-    if (!editingNote) return;
-    const updated = { ...editingNote, updatedAt: Date.now() };
-    const existing = notes.findIndex((n) => n.id === updated.id);
-    let newNotes: Note[];
-    if (existing >= 0) { newNotes = [...notes]; newNotes[existing] = updated; }
-    else newNotes = [updated, ...notes];
-    saveNotes(newNotes);
-    setShowNoteEditor(false);
-    setEditingNote(null);
-  };
-
-  const deleteNote = (id: string) => { saveNotes(notes.filter((n) => n.id !== id)); };
-
-  const quickPrompts = ["Tell me a joke", "Help me with math", "Write a short story", "What is space?"];
+  function saveNote() {
+    if (!noteTitle.trim() && !noteBody.trim()) return;
+    const now = Date.now();
+    setNotes((prev) => [
+      { id: `note-${now}`, title: noteTitle.trim(), body: noteBody.trim(), color: noteColor, createdAt: now, updatedAt: now },
+      ...prev,
+    ]);
+    setNoteTitle("");
+    setNoteBody("");
+    showHint(t.noteSaved);
+  }
 
   return (
-    <div className="flex h-screen flex-col bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900 text-white">
-      <header className="flex items-center justify-between border-b border-slate-700 px-4 py-3 bg-slate-900/80 backdrop-blur z-10">
-        <div className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-blue-600 text-lg font-bold shadow-lg">AI</div>
-          <div>
-            <h1 className="text-base font-bold leading-tight">Jarvis</h1>
-            <p className="text-[10px] text-slate-400 leading-tight">{online ? "Online" : "Offline"} · {voiceOn ? "Voice on" : "Voice off"}</p>
-          </div>
-        </div>
-        <button onClick={() => { setVoiceOn(!voiceOn); if (voiceOn) window.speechSynthesis?.cancel(); }} className={`flex h-9 w-9 items-center justify-center rounded-full transition-all ${voiceOn ? "bg-cyan-500 text-white shadow-lg shadow-cyan-500/50" : "bg-slate-700 text-slate-400"}`} title="Toggle voice">{voiceOn ? "🔊" : "🔇"}</button>
-      </header>
-      <div className="flex border-b border-slate-700 bg-slate-900/50">
-        <button onClick={() => setTab("chat")} className={`flex-1 py-2.5 text-sm font-semibold transition-all ${tab === "chat" ? "border-b-2 border-cyan-400 text-cyan-300" : "text-slate-400"}`}>💬 Chat</button>
-        <button onClick={() => setTab("notes")} className={`flex-1 py-2.5 text-sm font-semibold transition-all ${tab === "notes" ? "border-b-2 border-cyan-400 text-cyan-300" : "text-slate-400"}`}>📝 Notes {notes.length > 0 && `(${notes.length})`}</button>
-      </div>
-      {tab === "chat" && (
-        <div className="flex flex-1 flex-col overflow-hidden">
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-            {messages.map((m) => (
-              <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${m.role === "user" ? "bg-cyan-600 text-white rounded-br-sm" : "bg-slate-700 text-slate-100 rounded-bl-sm"}`}>{m.content}</div>
+    <div className="min-h-screen bg-gradient-to-b from-indigo-50 via-white to-white text-slate-800">
+      <header className="rounded-b-3xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 px-4 pb-4 pt-5 text-white shadow-lg">
+        <div className="mx-auto max-w-xl">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <span className="text-4xl">🤖</span>
+              <div>
+                <h1 className="text-2xl font-extrabold leading-tight">Jarvis</h1>
+                <p className="text-sm leading-tight text-white/80">{t.subtitle}</p>
               </div>
+            </div>
+            <button
+              onClick={() => {
+                setVoiceOn((v) => !v);
+                if (voiceOn) window.speechSynthesis?.cancel();
+              }}
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-white/20 text-2xl"
+              title="Voice"
+            >
+              {voiceOn ? "🔊" : "🔇"}
+            </button>
+          </div>
+          <div className="mt-3 flex gap-2">
+            {(Object.keys(LANGS) as Lang[]).map((l) => (
+              <button
+                key={l}
+                onClick={() => setLang(l)}
+                className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition-all ${lang === l ? "bg-white text-indigo-700 shadow" : "bg-white/20 text-white"}`}
+              >
+                {LANGS[l].name}
+              </button>
             ))}
-            {loading && (
-              <div className="flex justify-start">
-                <div className="bg-slate-700 rounded-2xl rounded-bl-sm px-4 py-3">
-                  <div className="flex gap-1">
-                    <span className="h-2 w-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "0ms" }}></span>
-                    <span className="h-2 w-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "150ms" }}></span>
-                    <span className="h-2 w-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "300ms" }}></span>
-                  </div>
-                </div>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
           </div>
-          {messages.length <= 1 && (
-            <div className="px-4 pb-2 flex gap-2 flex-wrap">
-              {quickPrompts.map((p) => (
-                <button key={p} onClick={() => sendMessage(p)} className="rounded-full bg-slate-700/80 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-600 transition-colors">{p}</button>
-              ))}
-            </div>
-          )}
-          <div className="border-t border-slate-700 p-3 bg-slate-900/80 backdrop-blur">
-            <div className="flex items-center gap-2">
-              <button onClick={toggleListening} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-all ${listening ? "bg-red-500 text-white animate-pulse shadow-lg shadow-red-500/50" : "bg-slate-700 text-slate-300 hover:bg-slate-600"}`} title="Voice input">{listening ? "⏹" : "🎤"}</button>
-              <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input); } }} placeholder={listening ? "Listening..." : "Type or speak..."} className="flex-1 rounded-full bg-slate-700 px-4 py-2.5 text-sm text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-cyan-400" disabled={loading} />
-              <button onClick={() => sendMessage(input)} disabled={loading || !input.trim()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-cyan-500 text-white hover:bg-cyan-400 disabled:opacity-40 transition-all" title="Send">➤</button>
-            </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              onClick={() => setTab("talk")}
+              className={`rounded-2xl py-2.5 text-base font-bold ${tab === "talk" ? "bg-white text-indigo-700 shadow" : "bg-white/20"}`}
+            >
+              💬 {t.talk}
+            </button>
+            <button
+              onClick={() => setTab("notes")}
+              className={`rounded-2xl py-2.5 text-base font-bold ${tab === "notes" ? "bg-white text-indigo-700 shadow" : "bg-white/20"}`}
+            >
+              📝 {t.notes} {notes.length > 0 && `(${notes.length})`}
+            </button>
           </div>
         </div>
-      )}
-      {tab === "notes" && (
-        <div className="flex-1 overflow-y-auto p-4">
-          <button onClick={addNote} className="mb-4 w-full rounded-xl border-2 border-dashed border-slate-600 py-3 text-sm text-slate-400 hover:border-cyan-400 hover:text-cyan-300 transition-all">+ Add New Note</button>
-          {notes.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="text-5xl mb-3">📝</div>
-              <p className="text-slate-400 text-sm">No notes yet. Tap above to add one!</p>
-              <p className="text-slate-500 text-xs mt-1">Notes save offline on your device.</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {notes.map((note) => (
-                <div key={note.id} className="rounded-xl p-3 shadow-lg cursor-pointer hover:scale-[1.02] transition-transform" style={{ backgroundColor: note.color }} onClick={() => { setEditingNote(note); setShowNoteEditor(true); }}>
-                  <div className="flex items-start justify-between">
-                    <h3 className="font-bold text-sm text-slate-800 truncate flex-1">{note.title || "Untitled"}</h3>
-                    <button onClick={(e) => { e.stopPropagation(); deleteNote(note.id); }} className="text-slate-500 hover:text-red-500 text-xs ml-1">✕</button>
-                  </div>
-                  <p className="text-xs text-slate-700 mt-1 line-clamp-4 whitespace-pre-wrap">{note.body || "(empty)"}</p>
-                  <p className="text-[10px] text-slate-500 mt-2">{new Date(note.updatedAt).toLocaleDateString()}</p>
-                </div>
-              ))}
-            </div>
-          )}
+      </header>
+
+      {!online && <div className="bg-amber-100 px-4 py-2 text-center text-sm text-amber-900">{t.offline}</div>}
+      {hint && <div className="bg-emerald-100 px-4 py-2 text-center text-sm font-semibold text-emerald-800">{hint}</div>}
+
+      {due && (
+        <div className="fixed inset-x-0 top-0 z-50 bg-red-600 p-4 text-white shadow-xl">
+          <p className="text-lg font-bold">⏰ {t.due}</p>
+          <p className="mt-1 text-lg">{due.text}</p>
+          <button onClick={() => setDue(null)} className="mt-3 w-full rounded-xl bg-white py-2.5 text-lg font-bold text-red-700">
+            {t.ok}
+          </button>
         </div>
       )}
-      {showNoteEditor && editingNote && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl p-5 shadow-2xl" style={{ backgroundColor: editingNote.color }}>
-            <input type="text" value={editingNote.title} onChange={(e) => setEditingNote({ ...editingNote, title: e.target.value })} placeholder="Note title..." className="w-full bg-transparent text-slate-900 font-bold text-lg placeholder-slate-500 outline-none mb-2" autoFocus />
-            <textarea value={editingNote.body} onChange={(e) => setEditingNote({ ...editingNote, body: e.target.value })} placeholder="Write your note here..." rows={8} className="w-full bg-transparent text-slate-800 text-sm placeholder-slate-500 outline-none resize-none" />
-            <div className="flex items-center justify-between mt-3">
-              <div className="flex gap-1.5">
-                {NOTE_COLORS.map((c) => (
-                  <button key={c} onClick={() => setEditingNote({ ...editingNote, color: c })} className={`h-6 w-6 rounded-full border-2 ${editingNote.color === c ? "border-slate-800" : "border-transparent"}`} style={{ backgroundColor: c }} />
+
+      <main className="mx-auto max-w-xl px-4 pb-32 pt-4">
+        {tab === "talk" ? (
+          <>
+            <div className="mb-4 grid grid-cols-3 gap-2">
+              {TILE_KEYS.map((k) => (
+                <button
+                  key={k}
+                  onClick={() => setInput(T[lang].tilePrompts[k])}
+                  className="flex flex-col items-center gap-1 rounded-2xl border border-slate-100 bg-white px-2 py-3 shadow transition active:scale-95"
+                >
+                  <span className="text-3xl">{TILE_EMOJI[k]}</span>
+                  <span className="text-xs font-semibold text-slate-600">{t.tiles[k]}</span>
+                </button>
+              ))}
+            </div>
+
+            {reminders.length > 0 && (
+              <div className="mb-4 rounded-2xl border border-slate-100 bg-white p-3 shadow">
+                <p className="mb-1 text-sm font-bold text-slate-500">⏰ {t.reminders}</p>
+                {reminders.map((r) => (
+                  <div key={r.id} className="flex items-center justify-between border-t border-slate-50 py-1.5 text-base first:border-0">
+                    <span className="flex-1">{r.text}</span>
+                    <span className="text-xs text-slate-400">
+                      {new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
                 ))}
               </div>
-              <div className="flex gap-2">
-                <button onClick={() => { setShowNoteEditor(false); setEditingNote(null); }} className="rounded-lg bg-slate-700/50 px-4 py-2 text-sm text-slate-700 hover:bg-slate-700/70">Cancel</button>
-                <button onClick={saveNote} className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white hover:bg-slate-900">Save</button>
+            )}
+
+            {messages.length === 0 && (
+              <div className="rounded-3xl bg-indigo-50 p-4 text-lg leading-relaxed text-indigo-900">
+                <p className="mb-1 text-3xl">👋</p>
+                {t.welcome}
               </div>
+            )}
+
+            <div className="space-y-3">
+              {messages.map((m) =>
+                m.role === "user" ? (
+                  <div key={m.id} className="flex justify-end">
+                    <div className="max-w-[85%] rounded-3xl rounded-br-md bg-indigo-600 px-4 py-3 text-lg text-white">{m.text}</div>
+                  </div>
+                ) : (
+                  <div key={m.id} className="flex flex-col gap-2">
+                    <div className="max-w-[92%] rounded-3xl rounded-bl-md border border-slate-100 bg-white px-4 py-3 text-lg leading-relaxed shadow-sm">{m.text}</div>
+                    {m.actions && m.actions.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        {m.actions.map((a, j) => (
+                          <button
+                            key={j}
+                            onClick={() => runAction(a)}
+                            className="flex w-full items-center gap-3 rounded-2xl bg-emerald-500 px-4 py-3.5 text-lg font-bold text-white shadow transition active:scale-[0.98]"
+                          >
+                            <span className="text-2xl">{ACTION_ICON[a.type] || "✅"}</span>
+                            <span className="text-left">{a.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+              {busy && (
+                <div className="flex">
+                  <div className="animate-pulse rounded-3xl border border-slate-100 bg-white px-4 py-3 text-slate-400">{t.thinking}</div>
+                </div>
+              )}
             </div>
+            <div ref={bottomRef} />
+          </>
+        ) : (
+          <>
+            <div className="mb-4 rounded-2xl border border-slate-100 bg-white p-4 shadow">
+              <p className="mb-2 font-bold">📝 {t.newNote}</p>
+              <input
+                value={noteTitle}
+                onChange={(e) => setNoteTitle(e.target.value)}
+                placeholder={t.noteTitle}
+                className="mb-2 w-full rounded-xl border px-3 py-2.5 text-lg"
+              />
+              <textarea
+                value={noteBody}
+                onChange={(e) => setNoteBody(e.target.value)}
+                placeholder={t.noteText}
+                rows={3}
+                className="mb-2 w-full rounded-xl border px-3 py-2.5 text-lg"
+              />
+              <div className="mb-3 flex gap-2">
+                {NOTE_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => setNoteColor(c)}
+                    className={`h-8 w-8 rounded-full ${noteColor === c ? "ring-2 ring-slate-700" : ""}`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+              <button onClick={saveNote} className="w-full rounded-xl bg-indigo-600 py-3 text-lg font-bold text-white">
+                {t.save}
+              </button>
+            </div>
+            {notes.length === 0 ? (
+              <p className="py-10 text-center text-slate-400">{t.noNotes}</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                {notes.map((n) => (
+                  <div key={n.id} className="rounded-2xl p-3 shadow" style={{ backgroundColor: n.color }}>
+                    <p className="font-bold text-slate-800">{n.title || "..."}</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{n.body}</p>
+                    <button
+                      onClick={() => setNotes((prev) => prev.filter((x) => x.id !== n.id))}
+                      className="mt-2 text-xs text-slate-500 underline"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {tab === "talk" && (
+        <div className="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white/95 p-3 backdrop-blur">
+          <div className="mx-auto flex max-w-xl items-center gap-2">
+            <button
+              onClick={listen}
+              className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-2xl shadow transition ${listening ? "animate-pulse bg-red-500 text-white" : "bg-indigo-600 text-white"}`}
+            >
+              🎤
+            </button>
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") send(input);
+              }}
+              placeholder={listening ? t.listening : t.placeholder}
+              className="flex-1 rounded-full border-2 border-slate-200 px-4 py-3 text-lg"
+            />
+            <button
+              onClick={() => send(input)}
+              disabled={busy}
+              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-2xl text-white shadow transition disabled:opacity-50"
+            >
+              ➤
+            </button>
           </div>
         </div>
       )}
+
+      <footer className="pb-2 text-center text-xs text-slate-400">❤️ {t.madeBy}</footer>
     </div>
   );
 }

@@ -6,14 +6,14 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Jarvis — AI Assistant",
-  description: "Your personal AI assistant. Chat with AI, use voice, write notes.",
+  title: "Jarvis — AI Helper",
+  description: "Talk to Jarvis and tap one big button: call, message, maps, reminders, translate, notes.",
   manifest: "/manifest.json",
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Jarvis" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0891b2",
+  themeColor: "#4f46e5",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
