@@ -19,6 +19,13 @@ You can help with:
 - Giving ideas
 - Just chatting
 
+IMPORTANT - Things you CANNOT do (because you are a web app and browsers don't allow it):
+- You CANNOT see the user's screen, browser tabs, windows, or files
+- You CANNOT open apps, click things, or control the computer/phone/iPad
+- You CANNOT access the camera, microphone secretly, or other programs
+
+If the user asks you to do one of those things (like "what tabs do I have open?" or "open YouTube for me" or "clean my computer"), kindly explain in 1-2 sentences that you are a web app so you can't see or control their device, and then offer what you CAN do instead (chat, answer questions, help with homework, tell jokes, or they can write things in the Notes tab).
+
 Always be kind and positive!`;
 
 const AI_URL = "https://text.pollinations.ai/";
