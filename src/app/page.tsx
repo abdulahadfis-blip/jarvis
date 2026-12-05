@@ -60,6 +60,7 @@ type Strings = {
   thinking: string;
   noMic: string;
   noNet: string;
+  noContacts: string;
   reminders: string;
   ok: string;
   due: string;
@@ -86,6 +87,7 @@ const T: Record<Lang, Strings> = {
     thinking: "Thinking...",
     noMic: "Voice input isn't supported here. Try Chrome, or just type!",
     noNet: "No internet right now — notes and reminders still work. Chat needs internet.",
+    noContacts: "Contacts work best in Chrome on Android",
     reminders: "Reminders",
     ok: "OK",
     due: "Reminder",
@@ -106,6 +108,8 @@ const T: Record<Lang, Strings> = {
       reminder: "Remind me",
       translate: "Translate",
       note: "Note",
+      contacts: "Contacts",
+      app: "Open app",
     },
     tilePrompts: {
       call: "Call ",
@@ -114,6 +118,8 @@ const T: Record<Lang, Strings> = {
       reminder: "Remind me in 10 minutes to ",
       translate: "Translate to English: ",
       note: "Save a note: ",
+      contacts: "",
+      app: "Open ",
     },
   },
   uz: {
@@ -125,6 +131,7 @@ const T: Record<Lang, Strings> = {
     thinking: "O'ylayapman...",
     noMic: "Ovoz bu yerda ishlamaydi. Chrome-dan foydalaning yoki yozib yuboring!",
     noNet: "Internet yo'q — yozuvlar va eslatmalar ishlaydi. Gapirish uchun internet kerak.",
+    noContacts: "Kontaktlar Chrome (Android)da yaxshi ishlaydi",
     reminders: "Eslatmalar",
     ok: "OK",
     due: "Eslatma",
@@ -145,6 +152,8 @@ const T: Record<Lang, Strings> = {
       reminder: "Eslatma",
       translate: "Tarjima",
       note: "Yozuv",
+      contacts: "Kontaktlar",
+      app: "Ochish",
     },
     tilePrompts: {
       call: "Qo'ng'iroq qil: ",
@@ -153,6 +162,8 @@ const T: Record<Lang, Strings> = {
       reminder: "10 daqiqadan keyin eslat: ",
       translate: "Inglizchaga tarjima qil: ",
       note: "Yozib qo'y: ",
+      contacts: "",
+      app: "Ochish: ",
     },
   },
   ru: {
@@ -164,6 +175,7 @@ const T: Record<Lang, Strings> = {
     thinking: "Думаю...",
     noMic: "Голос здесь не работает. Попробуйте Chrome или напишите!",
     noNet: "Нет интернета — заметки и напоминания работают. Для разговора нужен интернет.",
+    noContacts: "Контакты лучше работают в Chrome на Android",
     reminders: "Напоминания",
     ok: "OK",
     due: "Напоминание",
@@ -184,6 +196,8 @@ const T: Record<Lang, Strings> = {
       reminder: "Напомнить",
       translate: "Перевести",
       note: "Заметка",
+      contacts: "Контакты",
+      app: "Открыть",
     },
     tilePrompts: {
       call: "Позвонить: ",
@@ -192,11 +206,13 @@ const T: Record<Lang, Strings> = {
       reminder: "Напомни через 10 минут: ",
       translate: "Переведи на английский: ",
       note: "Запиши: ",
+      contacts: "",
+      app: "Открыть: ",
     },
   },
 };
 
-const TILE_KEYS = ["call", "message", "find", "reminder", "translate", "note"] as const;
+const TILE_KEYS = ["call", "message", "find", "reminder", "translate", "note", "contacts", "app"] as const;
 const TILE_EMOJI: Record<string, string> = {
   call: "📞",
   message: "💬",
@@ -204,11 +220,14 @@ const TILE_EMOJI: Record<string, string> = {
   reminder: "⏰",
   translate: "🌐",
   note: "📝",
+  contacts: "📇",
+  app: "📱",
 };
 const ACTION_ICON: Record<string, string> = {
   call: "📞",
   sms: "💬",
   whatsapp: "💬",
+  telegram: "✈️",
   map: "🗺️",
   search: "🔍",
   email: "✉️",
@@ -216,6 +235,7 @@ const ACTION_ICON: Record<string, string> = {
   translate: "🌐",
   note: "📝",
   reminder: "⏰",
+  app: "📱",
   open: "🔗",
 };
 const NOTE_COLORS = ["#fef3c7", "#dbeafe", "#dcfce7", "#fce7f3", "#ede9fe", "#fef9c3"];
@@ -232,6 +252,30 @@ function actionHref(a: Action): string | null {
       return `sms:${digits(first)}?body=${encodeURIComponent(second)}`;
     case "whatsapp":
       return `https://wa.me/${digits(first).replace(/^\+/, "")}?text=${encodeURIComponent(second)}`;
+    case "telegram": {
+      const t0 = (first || "").trim();
+      if (t0.startsWith("@")) {
+        return `tg://resolve?domain=${t0.slice(1).replace(/[^a-zA-Z0-9_]/g, "")}`;
+      }
+      return `https://t.me/share/url?url=${encodeURIComponent("")}&text=${encodeURIComponent(t0)}`;
+    }
+    case "app": {
+      const key = (first || "").toLowerCase().trim();
+      const links: Record<string, string> = {
+        youtube: "https://www.youtube.com",
+        whatsapp: "whatsapp://send",
+        telegram: "https://t.me/",
+        instagram: "https://www.instagram.com",
+        facebook: "https://www.facebook.com",
+        maps: "https://maps.google.com",
+        gmail: "https://mail.google.com",
+        chrome: "https://www.google.com",
+        google: "https://www.google.com",
+        playstore: "https://play.google.com/store",
+        play: "https://play.google.com/store",
+      };
+      return links[key] || null;
+    }
     case "map":
       return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(first)}`;
     case "search":
@@ -256,6 +300,28 @@ function actionHref(a: Action): string | null {
     default:
       return null;
   }
+}
+
+function parseAI(raw: string): { reply: string; actions: Action[] } {
+  let say = raw.trim();
+  const sayMatch = raw.match(/SAY:\s*([\s\S]*?)(?=\n\s*ACTION:|$)/i);
+  if (sayMatch && sayMatch[1].trim()) say = sayMatch[1].trim();
+  if (!say) say = "Done!";
+  const actions: Action[] = [];
+  for (const m of raw.matchAll(/ACTION:\s*(.+)/gi)) {
+    const line = m[1].trim();
+    const tm = line.match(/^([a-zA-Z]+)/);
+    if (!tm) continue;
+    const type = tm[1].toLowerCase();
+    const rest = line.slice(tm[1].length).trim();
+    const args = rest
+      .split("|")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (args.length === 0) continue;
+    actions.push({ type, label: args[0], args: args.slice(1) });
+  }
+  return { reply: say, actions };
 }
 
 export default function Home() {
@@ -369,16 +435,18 @@ export default function Home() {
     if (!clean || busyRef.current) return;
     const userMsg: Msg = { id: Date.now(), role: "user", text: clean };
     const history = [...messagesRef.current, userMsg];
-    setMessages(history);
+    const assistantId = Date.now() + 1;
+    setMessages([...history, { id: assistantId, role: "assistant", text: "", actions: [] }]);
     setInput("");
     setBusy(true);
     busyRef.current = true;
     if (!navigator.onLine) {
-      setMessages([...history, { id: Date.now() + 1, role: "assistant", text: T[langRef.current].noNet }]);
+      setMessages([...history, { id: assistantId, role: "assistant", text: T[langRef.current].noNet, actions: [] }]);
       setBusy(false);
       busyRef.current = false;
       return;
     }
+    let accumulated = "";
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -388,17 +456,37 @@ export default function Home() {
           lang: langRef.current,
         }),
       });
-      const data = await res.json();
-      const reply: Msg = {
-        id: Date.now() + 1,
-        role: "assistant",
-        text: data.reply || "Hmm, I didn't get that.",
-        actions: (data.actions || []) as Action[],
-      };
-      setMessages([...history, reply]);
-      speak(reply.text);
+      if (!res.body) throw new Error("no body");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done: rdone, value } = await reader.read();
+        if (rdone) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+        for (const ev of events) {
+          const line = ev.trim();
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (payload === "[DONE]") continue;
+          try {
+            const json = JSON.parse(payload);
+            if (json.content) {
+              accumulated += json.content;
+              const live = parseAI(accumulated).reply;
+              setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text: live } : m)));
+            }
+          } catch {}
+        }
+      }
+      if (!accumulated.trim()) throw new Error("empty");
+      const { reply, actions } = parseAI(accumulated);
+      setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text: reply, actions } : m)));
+      speak(reply);
     } catch {
-      setMessages([...history, { id: Date.now() + 1, role: "assistant", text: T[langRef.current].noNet }]);
+      setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text: T[langRef.current].noNet, actions: [] } : m)));
     } finally {
       setBusy(false);
       busyRef.current = false;
@@ -445,6 +533,41 @@ export default function Home() {
     setListening(true);
   }
 
+  async function pickContact() {
+    const navAny = navigator as any;
+    if (!navAny.contacts || typeof navAny.contacts.select !== "function") {
+      showHint(t.noContacts);
+      return;
+    }
+    try {
+      const picked = await navAny.contacts.select(["name", "tel"], { multiple: false });
+      if (!picked || picked.length === 0) return;
+      const c = picked[0];
+      const name: string = (c.name && c.name[0]) || "Contact";
+      const tel: string = (c.tel && c.tel[0]) || "";
+      if (!tel) {
+        showHint(t.noContacts);
+        return;
+      }
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "assistant",
+          text: `${name} — ${tel}`,
+          actions: [
+            { type: "call", label: `${name} · Call`, args: [tel] },
+            { type: "whatsapp", label: `${name} · WhatsApp`, args: [tel, ""] },
+            { type: "sms", label: `${name} · SMS`, args: [tel, ""] },
+          ],
+        },
+      ]);
+      speak(name);
+    } catch {
+      // user cancelled the picker
+    }
+  }
+
   function runAction(a: Action) {
     if (a.type === "note") {
       const text = a.args[0] || a.label || "";
@@ -467,6 +590,10 @@ export default function Home() {
     }
     const href = actionHref(a);
     if (!href) return;
+    if (a.type === "app") {
+      window.location.href = href;
+      return;
+    }
     if (href.startsWith("http")) window.open(href, "_blank");
     else window.location.href = href;
   }
@@ -554,7 +681,10 @@ export default function Home() {
               {TILE_KEYS.map((k) => (
                 <button
                   key={k}
-                  onClick={() => setInput(T[lang].tilePrompts[k])}
+                  onClick={() => {
+                    if (k === "contacts") pickContact();
+                    else setInput(T[lang].tilePrompts[k]);
+                  }}
                   className="flex flex-col items-center gap-1 rounded-2xl border border-slate-100 bg-white px-2 py-3 shadow transition active:scale-95"
                 >
                   <span className="text-3xl">{TILE_EMOJI[k]}</span>
@@ -592,7 +722,9 @@ export default function Home() {
                   </div>
                 ) : (
                   <div key={m.id} className="flex flex-col gap-2">
-                    <div className="max-w-[92%] rounded-3xl rounded-bl-md border border-slate-100 bg-white px-4 py-3 text-lg leading-relaxed shadow-sm">{m.text}</div>
+                    {m.text !== "" && (
+                      <div className="max-w-[92%] rounded-3xl rounded-bl-md border border-slate-100 bg-white px-4 py-3 text-lg leading-relaxed shadow-sm">{m.text}</div>
+                    )}
                     {m.actions && m.actions.length > 0 && (
                       <div className="flex flex-col gap-2">
                         {m.actions.map((a, j) => (
@@ -610,7 +742,10 @@ export default function Home() {
                   </div>
                 )
               )}
-              {busy && (
+              {busy &&
+                (messages.length === 0 ||
+                  messages[messages.length - 1].role !== "assistant" ||
+                  messages[messages.length - 1].text === "") && (
                 <div className="flex">
                   <div className="animate-pulse rounded-3xl border border-slate-100 bg-white px-4 py-3 text-slate-400">{t.thinking}</div>
                 </div>

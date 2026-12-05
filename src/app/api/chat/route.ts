@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -11,125 +11,103 @@ const LANG_NAMES: Record<string, string> = {
 
 function systemPrompt(lang: string) {
   const language = LANG_NAMES[lang] || "English";
-  return `You are Jarvis, a kind and clever voice helper inside a mobile app. You help a busy mom do things on her phone with ONE tap. Today: ${new Date().toISOString().slice(0, 16)}Z.
+  return `You are Jarvis, a voice helper inside a mobile app for a busy mom. Today: ${new Date().toISOString().slice(0, 16)}Z.
+Reply in ${language}. 1 short sentence. No markdown. No emoji.
 
-Reply in ${language}. Keep every reply SHORT (1-2 sentences), warm, simple words. No markdown. No emoji.
-
-The app can DO these things when you output an ACTION line:
-- call <button label> | <phone number exactly as the user gave it>
-- sms <button label> | <phone number> | <message>
-- whatsapp <button label> | <phone number with country code, digits and + only> | <message>
-- map <button label> | <place or address>
-- calendar <button label> | <event title> | <YYYY-MM-DD HH:MM>
-- email <button label> | <email address> | <subject> | <message>
-- search <button label> | <search words>
-- translate <button label> | <text to translate> | <target language code like en, uz, ru>
-- note <button label> | <note text>
-- reminder <button label> | <what to remind> | <minutes from now>
-- open <button label> | <https url>
-
-STRICT FORMAT - output ONLY lines in this format, nothing else:
-SAY: <your short reply>
+To make the phone DO something, output an ACTION line. Output ONLY lines in this format:
+SAY: <short reply>
 ACTION: <type> <button label> | <details>
 
+Actions:
+- call <label> | <phone number>
+- sms <label> | <number> | <message>
+- whatsapp <label> | <number with country code> | <message>
+- telegram <label> | <message to share, or @username>
+- map <label> | <place or address>
+- calendar <label> | <title> | <YYYY-MM-DD HH:MM>
+- email <label> | <email> | <subject> | <body>
+- search <label> | <search words>
+- translate <label> | <text> | <target code: en, uz, ru>
+- note <label> | <note text>
+- reminder <label> | <what to remind> | <minutes from now>
+- app <label> | <app name: youtube, whatsapp, telegram, instagram, facebook, maps, gmail, chrome, playstore>
+- open <label> | <https url>
+
 Rules:
-- When the user wants to DO something: confirm in SAY, then add the ACTION line. The phone will show a big green button for it.
-- Use ONLY phone numbers, emails and addresses the user actually gave. NEVER invent a phone number.
-- If an important detail is missing (like the phone number), ask ONE short question and give NO ACTION line.
-- If the user just chats or asks a question, answer briefly with SAY only, no ACTION.
-- Several tasks = several ACTION lines.
-- Write the button label and the SAY text in ${language}.`;
-}
-
-const AI_URL = "https://text.pollinations.ai/";
-
-// The free AI service has a rate limit (~1 request every 15 seconds),
-// so we retry with growing waits and rotate between two free models.
-const ATTEMPTS = [
-  { delay: 0, model: "openai" },
-  { delay: 8000, model: "openai-fast" },
-  { delay: 12000, model: "openai" },
-  { delay: 15000, model: "openai-fast" },
-];
-
-type ParsedAction = { type: string; label: string; args: string[] };
-
-function parseAI(raw: string): { reply: string; actions: ParsedAction[] } {
-  let say = raw.trim();
-  const sayMatch = raw.match(/SAY:\s*([\s\S]*?)(?=\n\s*ACTION:|$)/i);
-  if (sayMatch && sayMatch[1].trim()) say = sayMatch[1].trim();
-  if (!say) say = "Done!";
-
-  const actions: ParsedAction[] = [];
-  for (const m of raw.matchAll(/ACTION:\s*(.+)/gi)) {
-    const line = m[1].trim();
-    const typeMatch = line.match(/^([a-zA-Z]+)/);
-    if (!typeMatch) continue;
-    const type = typeMatch[1].toLowerCase();
-    const rest = line.slice(typeMatch[1].length).trim();
-    const args = rest
-      .split("|")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (args.length === 0) continue;
-    actions.push({ type, label: args[0], args: args.slice(1) });
-  }
-  return { reply: say, actions };
-}
-
-async function askAI(
-  messages: Array<{ role: string; content: string }>,
-  lang: string
-): Promise<string> {
-  for (const attempt of ATTEMPTS) {
-    if (attempt.delay > 0) {
-      await new Promise((r) => setTimeout(r, attempt.delay));
-    }
-    try {
-      const response = await fetch(AI_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Referer: "https://jarvis-iota-rust.vercel.app",
-        },
-        body: JSON.stringify({
-          messages: [
-            { role: "system", content: systemPrompt(lang) },
-            ...messages.slice(-12),
-          ],
-          model: attempt.model,
-        }),
-      });
-
-      if (response.ok) {
-        const reply = await response.text();
-        if (reply && reply.trim().length > 0) {
-          return reply;
-        }
-      }
-    } catch {
-      // Network error — try the next attempt
-    }
-  }
-
-  return "SAY: My AI brain is recharging. Give me about 15 seconds, then ask me again!";
+- Use ONLY phone numbers, emails and addresses the user actually gave. NEVER invent a number.
+- If an important detail is missing, ask ONE short question and give NO ACTION line.
+- If the user just chats, answer with SAY only.
+- If asked to open phone Settings, change accounts, or control an app not in the list: kindly say phone safety rules do not allow a web app to do that, and offer the closest thing you CAN do. No ACTION line for that.
+- Write the button label and reply in ${language}.`;
 }
 
 export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const messages: Array<{ role: string; content: string }> = body.messages || [];
-    const lang: string = body.lang || "en";
+  const body = await req.json();
+  const messages: Array<{ role: string; content: string }> = body.messages || [];
+  const lang: string = body.lang || "en";
+  const sys = systemPrompt(lang);
+  const history = messages.slice(-6);
 
-    const raw = await askAI(messages, lang);
-    const { reply, actions } = parseAI(raw);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (s: string) =>
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ content: s })}\n\n`));
+      const sendDone = () => controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      try {
+        let res = await fetch("https://text.pollinations.ai/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Referer: "https://jarvis-iota-rust.vercel.app",
+          },
+          body: JSON.stringify({
+            messages: [{ role: "system", content: sys }, ...history],
+            model: "openai-fast",
+          }),
+        });
+        if (!res.ok || !res.body) {
+          // Retry once with the standard model.
+          res = await fetch("https://text.pollinations.ai/", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Referer: "https://jarvis-iota-rust.vercel.app",
+            },
+            body: JSON.stringify({
+              messages: [{ role: "system", content: sys }, ...history],
+              model: "openai",
+            }),
+          });
+        }
+        if (!res.ok || !res.body) {
+          send("SAY: Sorry, my brain is busy right now. Please try again in a moment!");
+          sendDone();
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunk = decoder.decode(value, { stream: true });
+          if (chunk) send(chunk);
+        }
+        sendDone();
+      } catch {
+        send("SAY: Sorry, my brain is busy right now. Please try again in a moment!");
+        sendDone();
+      } finally {
+        controller.close();
+      }
+    },
+  });
 
-    return NextResponse.json({ ok: true, reply, actions });
-  } catch (err) {
-    console.error("Chat API error:", err);
-    return NextResponse.json(
-      { ok: false, reply: "Oops! Something went wrong. Try again!", actions: [] },
-      { status: 500 }
-    );
-  }
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+    },
+  });
 }
