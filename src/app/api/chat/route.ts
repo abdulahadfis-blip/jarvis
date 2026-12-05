@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const SYSTEM_PROMPT = `You are Jarvis, a friendly and helpful AI assistant for a kid. You are built into a web app that works on phones, laptops, and iPads.
 
@@ -30,13 +31,19 @@ Always be kind and positive!`;
 
 const AI_URL = "https://text.pollinations.ai/";
 
-async function askAI(messages: Array<{ role: string; content: string }>): Promise<{ reply: string; error?: string }> {
-  // Try up to 3 times with growing delays (free service sometimes needs a retry)
-  const delays = [0, 2000, 4000];
+// The free AI service has a rate limit (~1 request every 15 seconds),
+// so we retry with growing waits and rotate between two free models.
+const ATTEMPTS = [
+  { delay: 0, model: "openai" },
+  { delay: 8000, model: "openai-fast" },
+  { delay: 12000, model: "openai" },
+  { delay: 15000, model: "openai-fast" },
+];
 
-  for (let attempt = 0; attempt < delays.length; attempt++) {
-    if (delays[attempt] > 0) {
-      await new Promise((r) => setTimeout(r, delays[attempt]));
+async function askAI(messages: Array<{ role: string; content: string }>): Promise<string> {
+  for (const attempt of ATTEMPTS) {
+    if (attempt.delay > 0) {
+      await new Promise((r) => setTimeout(r, attempt.delay));
     }
     try {
       const response = await fetch(AI_URL, {
@@ -47,36 +54,24 @@ async function askAI(messages: Array<{ role: string; content: string }>): Promis
         },
         body: JSON.stringify({
           messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
-          model: "openai",
+          model: attempt.model,
         }),
       });
 
       if (response.ok) {
         const reply = await response.text();
         if (reply && reply.trim().length > 0) {
-          return { reply };
+          return reply;
         }
-        // Empty reply — treat like a failure and retry
-        continue;
       }
-
-      if (response.status === 402 || response.status === 429) {
-        // Free tier busy / rate limited — retry after delay
-        continue;
-      }
-
-      // Other HTTP errors — retry once more anyway
-      continue;
+      // 402/429 = free tier busy; anything else may also be temporary.
+      // Either way, wait and try the next attempt.
     } catch {
-      // Network error — retry
-      continue;
+      // Network error — try the next attempt
     }
   }
 
-  return {
-    reply: "My AI brain is taking a little break 😅 Wait about 10 seconds and ask me again!",
-    error: "busy",
-  };
+  return "My AI brain is recharging 🔋 Give me about 15 seconds, then ask me again!";
 }
 
 export async function POST(req: NextRequest) {
@@ -84,7 +79,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const messages = body.messages || [];
 
-    const { reply } = await askAI(messages);
+    const reply = await askAI(messages);
 
     return NextResponse.json({ ok: true, reply });
   } catch (err) {
