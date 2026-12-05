@@ -21,41 +21,69 @@ You can help with:
 
 Always be kind and positive!`;
 
+const AI_URL = "https://text.pollinations.ai/";
+
+async function askAI(messages: Array<{ role: string; content: string }>): Promise<{ reply: string; error?: string }> {
+  // Try up to 3 times with growing delays (free service sometimes needs a retry)
+  const delays = [0, 2000, 4000];
+
+  for (let attempt = 0; attempt < delays.length; attempt++) {
+    if (delays[attempt] > 0) {
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+    try {
+      const response = await fetch(AI_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Referer: "https://jarvis-iota-rust.vercel.app",
+        },
+        body: JSON.stringify({
+          messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
+          model: "openai",
+        }),
+      });
+
+      if (response.ok) {
+        const reply = await response.text();
+        if (reply && reply.trim().length > 0) {
+          return { reply };
+        }
+        // Empty reply — treat like a failure and retry
+        continue;
+      }
+
+      if (response.status === 402 || response.status === 429) {
+        // Free tier busy / rate limited — retry after delay
+        continue;
+      }
+
+      // Other HTTP errors — retry once more anyway
+      continue;
+    } catch {
+      // Network error — retry
+      continue;
+    }
+  }
+
+  return {
+    reply: "My AI brain is taking a little break 😅 Wait about 10 seconds and ask me again!",
+    error: "busy",
+  };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const messages = body.messages || [];
 
-    const response = await fetch("https://text.pollinations.ai/", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          ...messages,
-        ],
-        model: "openai",
-      }),
-    });
+    const { reply } = await askAI(messages);
 
-    if (!response.ok) {
-      const errText = await response.text();
-      return NextResponse.json(
-        { ok: false, reply: `AI service error: ${response.status}` },
-        { status: 500 }
-      );
-    }
-
-    const reply = await response.text();
-    return NextResponse.json({
-      ok: true,
-      reply: reply || "Hmm, I didn't get that. Try again!",
-    });
+    return NextResponse.json({ ok: true, reply });
   } catch (err) {
     console.error("Chat API error:", err);
-    const msg = err instanceof Error ? err.message : "Unknown error";
     return NextResponse.json(
-      { ok: false, reply: `Oops! Something went wrong: ${msg}` },
+      { ok: false, reply: "Oops! Something went wrong. Try again!" },
       { status: 500 }
     );
   }
