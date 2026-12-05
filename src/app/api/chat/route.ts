@@ -9,6 +9,15 @@ const LANG_NAMES: Record<string, string> = {
   ru: "Russian",
 };
 
+const BUSY: Record<string, string> = {
+  en: "SAY: Sorry, my brain is busy right now. Give me 15 seconds, then ask me again!",
+  uz: "SAY: Kechirasiz, miyam band. 15 soniya kutib, yana so'rang!",
+  ru: "SAY: Извините, мой мозг занят. Подождите 15 секунд и спросите снова!",
+};
+
+const REFERER = "https://jarvis-iota-rust.vercel.app";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 function systemPrompt(lang: string) {
   const language = LANG_NAMES[lang] || "English";
   return `You are Jarvis, a voice helper inside a mobile app for a busy mom. Today: ${new Date().toISOString().slice(0, 16)}Z.
@@ -41,61 +50,124 @@ Rules:
 - Write the button label and reply in ${language}.`;
 }
 
+type ChatMsg = { role: string; content: string };
+
+async function askRoot(messages: ChatMsg[], model: string, timeoutMs: number): Promise<string | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch("https://text.pollinations.ai/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Referer: REFERER },
+      body: JSON.stringify({ messages, model }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const txt = await res.text();
+    return txt.trim() ? txt : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function askOpenai(messages: ChatMsg[], model: string, timeoutMs: number): Promise<string | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch("https://text.pollinations.ai/openai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Referer: REFERER },
+      body: JSON.stringify({ model, messages }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const txt: string = data?.choices?.[0]?.message?.content || "";
+    return txt.trim() ? txt : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function askGet(sys: string, history: ChatMsg[], model: string, timeoutMs: number): Promise<string | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const prompt =
+      "[Instructions] " +
+      sys.slice(0, 1200) +
+      "\n" +
+      history
+        .slice(-2)
+        .map((m) => `[${m.role}] ${m.content.slice(0, 200)}`)
+        .join("\n");
+    const res = await fetch(`https://text.pollinations.ai/${encodeURIComponent(prompt)}?model=${model}`, {
+      headers: { Referer: REFERER },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const txt = await res.text();
+    return txt.trim() ? txt : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const messages: Array<{ role: string; content: string }> = body.messages || [];
+  const messages: ChatMsg[] = body.messages || [];
   const lang: string = body.lang || "en";
   const sys = systemPrompt(lang);
   const history = messages.slice(-6);
+  const msgs: ChatMsg[] = [{ role: "system", content: sys }, ...history];
+  const busyMsg = BUSY[lang] || BUSY.en;
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (s: string) =>
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ content: s })}\n\n`));
+      const sendBusy = () =>
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ content: busyMsg, busy: true })}\n\n`));
+      const sendMarker = () =>
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true })}\n\n`));
       const sendDone = () => controller.enqueue(encoder.encode("data: [DONE]\n\n"));
       try {
-        let res = await fetch("https://text.pollinations.ai/", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Referer: "https://jarvis-iota-rust.vercel.app",
-          },
-          body: JSON.stringify({
-            messages: [{ role: "system", content: sys }, ...history],
-            model: "openai-fast",
-          }),
-        });
-        if (!res.ok || !res.body) {
-          // Retry once with the standard model.
-          res = await fetch("https://text.pollinations.ai/", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Referer: "https://jarvis-iota-rust.vercel.app",
-            },
-            body: JSON.stringify({
-              messages: [{ role: "system", content: sys }, ...history],
-              model: "openai",
-            }),
-          });
+        // Try several free AI endpoints back-to-back — no long waits.
+        const attempts: Array<() => Promise<string | null>> = [
+          () => askRoot(msgs, "openai-fast", 12000),
+          () => askOpenai(msgs, "openai-fast", 12000),
+          () => askRoot(msgs, "openai", 12000),
+          () => askGet(sys, history, "openai-fast", 12000),
+        ];
+        let raw: string | null = null;
+        for (let i = 0; i < attempts.length && !raw; i++) {
+          raw = await attempts[i]();
+          if (!raw && i < attempts.length - 1) await sleep(700);
         }
-        if (!res.ok || !res.body) {
-          send("SAY: Sorry, my brain is busy right now. Please try again in a moment!");
+        if (!raw) {
+          sendBusy();
+          sendMarker();
           sendDone();
           return;
         }
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const chunk = decoder.decode(value, { stream: true });
-          if (chunk) send(chunk);
+        // Re-stream the answer in small chunks so words appear fast.
+        const parts = raw.split(/(\s+)/);
+        for (const part of parts) {
+          if (part) send(part);
+          if (part.trim()) await sleep(15);
         }
+        sendMarker();
         sendDone();
       } catch {
-        send("SAY: Sorry, my brain is busy right now. Please try again in a moment!");
+        sendBusy();
+        sendMarker();
         sendDone();
       } finally {
         controller.close();

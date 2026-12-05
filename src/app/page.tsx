@@ -55,9 +55,12 @@ type Strings = {
   subtitle: string;
   talk: string;
   notes: string;
+  apps: string;
   placeholder: string;
   listening: string;
   thinking: string;
+  retry: string;
+  giveUp: string;
   noMic: string;
   noNet: string;
   noContacts: string;
@@ -73,6 +76,8 @@ type Strings = {
   madeBy: string;
   offline: string;
   welcome: string;
+  appsHint: string;
+  settingsNote: string;
   tiles: Record<string, string>;
   tilePrompts: Record<string, string>;
 };
@@ -82,9 +87,12 @@ const T: Record<Lang, Strings> = {
     subtitle: "Your helper for everyday things",
     talk: "Talk",
     notes: "Notes",
+    apps: "Apps",
     placeholder: "What can I do for you?",
     listening: "Listening...",
     thinking: "Thinking...",
+    retry: "Busy — trying again...",
+    giveUp: "My brain is super busy right now. Please try again in a minute!",
     noMic: "Voice input isn't supported here. Try Chrome, or just type!",
     noNet: "No internet right now — notes and reminders still work. Chat needs internet.",
     noContacts: "Contacts work best in Chrome on Android",
@@ -101,6 +109,10 @@ const T: Record<Lang, Strings> = {
     offline: "You are offline — notes and reminders still work, talking needs internet",
     welcome:
       "Hi! I am Jarvis. Tap the microphone and tell me what you need — I can call someone, send a message, find a place, remind you, translate, or save a note. Then tap one big button and it's done!",
+    appsHint:
+      "Tap an app and it opens right away. If nothing happens, the app is probably not installed on this phone.",
+    settingsNote:
+      "Settings & accounts: your phone locks these for safety, so a web app like Jarvis can't open them. Open Settings from your home screen.",
     tiles: {
       call: "Call",
       message: "Message",
@@ -126,9 +138,12 @@ const T: Record<Lang, Strings> = {
     subtitle: "Kundalik ishlar uchun yordamchingiz",
     talk: "Gapirish",
     notes: "Yozuvlar",
+    apps: "Ilovalar",
     placeholder: "Sizga nima qilish kerak?",
     listening: "Tinglayapman...",
     thinking: "O'ylayapman...",
+    retry: "Band — yana urinaman...",
+    giveUp: "Miyam juda band. Iltimos, bir daqiqadan keyin yana so'rang!",
     noMic: "Ovoz bu yerda ishlamaydi. Chrome-dan foydalaning yoki yozib yuboring!",
     noNet: "Internet yo'q — yozuvlar va eslatmalar ishlaydi. Gapirish uchun internet kerak.",
     noContacts: "Kontaktlar Chrome (Android)da yaxshi ishlaydi",
@@ -145,6 +160,10 @@ const T: Record<Lang, Strings> = {
     offline: "Internet yo'q — yozuvlar va eslatmalar ishlaydi, gapirish uchun internet kerak",
     welcome:
       "Salom! Men Jarvis. Mikrofonni bosing va nima kerakligini ayting — qo'ng'iroq qilaman, xabar yuboraman, joyni topaman, eslatma qo'yaman, tarjima qilaman yoki yozib qo'yaman. Bitta katta tugmani bosing — va bajariladi!",
+    appsHint:
+      "Ilovani ochish uchun bosing — darhol ochiladi. Ochilmasa, u telefonga o'rnatilmagan bo'lishi mumkin.",
+    settingsNote:
+      "Sozlamalar va hisoblar: telefon ularni xavfsizlik uchun qulflagan, shuning uchun Jarvis kabi sayt ularni ocholmaydi. Bosh ekrandan Sozlamalarni oching.",
     tiles: {
       call: "Qo'ng'iroq",
       message: "Xabar",
@@ -170,9 +189,12 @@ const T: Record<Lang, Strings> = {
     subtitle: "Помощник в повседневных делах",
     talk: "Разговор",
     notes: "Заметки",
+    apps: "Приложения",
     placeholder: "Чем помочь?",
     listening: "Слушаю...",
     thinking: "Думаю...",
+    retry: "Занято — пробую снова...",
+    giveUp: "Мой мозг очень занят. Попробуйте снова через минуту!",
     noMic: "Голос здесь не работает. Попробуйте Chrome или напишите!",
     noNet: "Нет интернета — заметки и напоминания работают. Для разговора нужен интернет.",
     noContacts: "Контакты лучше работают в Chrome на Android",
@@ -189,6 +211,10 @@ const T: Record<Lang, Strings> = {
     offline: "Нет интернета — заметки и напоминания работают, для разговора нужен интернет",
     welcome:
       "Привет! Я Джарвис. Нажмите микрофон и скажите, что нужно — я позвоню, отправлю сообщение, найду место, напомню, переведу или запишу. Одно большое нажатие — и готово!",
+    appsHint:
+      "Нажмите на приложение — оно откроется сразу. Если не открылось, возможно оно не установлено.",
+    settingsNote:
+      "Настройки и аккаунты: телефон защищает их для безопасности — сайт вроде Jarvis не может их открыть. Откройте Настройки с домашнего экрана.",
     tiles: {
       call: "Позвонить",
       message: "Сообщение",
@@ -239,6 +265,20 @@ const ACTION_ICON: Record<string, string> = {
   open: "🔗",
 };
 const NOTE_COLORS = ["#fef3c7", "#dbeafe", "#dcfce7", "#fce7f3", "#ede9fe", "#fef9c3"];
+
+const APP_LIST = [
+  { name: "WhatsApp", emoji: "💬", scheme: "whatsapp://send", web: "https://wa.me" },
+  { name: "Telegram", emoji: "✈️", scheme: "tg://", web: "https://t.me/" },
+  { name: "Chrome", emoji: "🌐", scheme: "googlechrome://", web: "https://www.google.com" },
+  { name: "YouTube", emoji: "▶️", scheme: "vnd.youtube://", web: "https://www.youtube.com" },
+  { name: "Instagram", emoji: "📸", scheme: "instagram://app", web: "https://www.instagram.com" },
+  { name: "Facebook", emoji: "📘", scheme: "fb://", web: "https://www.facebook.com" },
+  { name: "Gmail", emoji: "✉️", scheme: "googlegmail://", web: "https://mail.google.com" },
+  { name: "Maps", emoji: "🗺️", scheme: "geo:0,0", web: "https://maps.google.com" },
+  { name: "Play Store", emoji: "🛍️", scheme: "market://", web: "https://play.google.com/store" },
+];
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function actionHref(a: Action): string | null {
   const first = a.args[0] || "";
@@ -325,7 +365,7 @@ function parseAI(raw: string): { reply: string; actions: Action[] } {
 }
 
 export default function Home() {
-  const [tab, setTab] = useState<"talk" | "notes">("talk");
+  const [tab, setTab] = useState<"talk" | "notes" | "apps">("talk");
   const [lang, setLang] = useState<Lang>("en");
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -430,6 +470,47 @@ export default function Home() {
     setTimeout(() => setHint(""), 3000);
   }
 
+  async function attempt(history: Msg[], assistantId: number): Promise<{ busy: boolean; raw: string }> {
+    let accumulated = "";
+    let busySeen = false;
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: history.map((m) => ({ role: m.role, content: m.text })),
+        lang: langRef.current,
+      }),
+    });
+    if (!res.body) throw new Error("no body");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { done: rdone, value } = await reader.read();
+      if (rdone) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split("\n\n");
+      buffer = events.pop() || "";
+      for (const ev of events) {
+        const line = ev.trim();
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (payload === "[DONE]") continue;
+        try {
+          const json = JSON.parse(payload);
+          if (json.busy) busySeen = true;
+          if (json.content) {
+            accumulated += json.content;
+            const hasSay = /SAY:/i.test(accumulated);
+            const live = hasSay ? parseAI(accumulated).reply : "";
+            setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text: live } : m)));
+          }
+        } catch {}
+      }
+    }
+    return { busy: busySeen, raw: accumulated };
+  }
+
   async function send(text: string) {
     const clean = text.trim();
     if (!clean || busyRef.current) return;
@@ -446,51 +527,57 @@ export default function Home() {
       busyRef.current = false;
       return;
     }
-    let accumulated = "";
+    const MAX_TRIES = 3;
+    let lastRaw = "";
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: history.map((m) => ({ role: m.role, content: m.text })),
-          lang: langRef.current,
-        }),
-      });
-      if (!res.body) throw new Error("no body");
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (true) {
-        const { done: rdone, value } = await reader.read();
-        if (rdone) break;
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split("\n\n");
-        buffer = events.pop() || "";
-        for (const ev of events) {
-          const line = ev.trim();
-          if (!line.startsWith("data:")) continue;
-          const payload = line.slice(5).trim();
-          if (payload === "[DONE]") continue;
-          try {
-            const json = JSON.parse(payload);
-            if (json.content) {
-              accumulated += json.content;
-              const live = parseAI(accumulated).reply;
-              setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text: live } : m)));
-            }
-          } catch {}
+      for (let n = 1; n <= MAX_TRIES; n++) {
+        let busySeen = false;
+        let raw = "";
+        try {
+          const r = await attempt(history, assistantId);
+          busySeen = r.busy;
+          raw = r.raw;
+        } catch {
+          busySeen = true; // network error — treat like busy and retry
+        }
+        lastRaw = raw;
+        if (!busySeen && raw.trim()) break;
+        if (n < MAX_TRIES) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, text: T[langRef.current].retry, actions: [] } : m))
+          );
+          await sleep(2500);
         }
       }
-      if (!accumulated.trim()) throw new Error("empty");
-      const { reply, actions } = parseAI(accumulated);
-      setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text: reply, actions } : m)));
-      speak(reply);
-    } catch {
-      setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, text: T[langRef.current].noNet, actions: [] } : m)));
+      if (lastRaw.trim()) {
+        const { reply, actions } = parseAI(lastRaw);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, text: reply, actions } : m))
+        );
+        speak(reply);
+      } else {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, text: T[langRef.current].giveUp, actions: [] } : m))
+        );
+      }
     } finally {
       setBusy(false);
       busyRef.current = false;
     }
+  }
+
+  function openApp(scheme: string, web: string) {
+    const timer = setTimeout(() => {
+      if (document.visibilityState === "visible") window.open(web, "_blank");
+    }, 1500);
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.visibilityState !== "visible") clearTimeout(timer);
+      },
+      { once: true }
+    );
+    window.location.href = scheme;
   }
 
   function listen() {
@@ -644,7 +731,7 @@ export default function Home() {
               </button>
             ))}
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-3 grid grid-cols-3 gap-2">
             <button
               onClick={() => setTab("talk")}
               className={`rounded-2xl py-2.5 text-base font-bold ${tab === "talk" ? "bg-white text-indigo-700 shadow" : "bg-white/20"}`}
@@ -656,6 +743,12 @@ export default function Home() {
               className={`rounded-2xl py-2.5 text-base font-bold ${tab === "notes" ? "bg-white text-indigo-700 shadow" : "bg-white/20"}`}
             >
               📝 {t.notes} {notes.length > 0 && `(${notes.length})`}
+            </button>
+            <button
+              onClick={() => setTab("apps")}
+              className={`rounded-2xl py-2.5 text-base font-bold ${tab === "apps" ? "bg-white text-indigo-700 shadow" : "bg-white/20"}`}
+            >
+              📱 {t.apps}
             </button>
           </div>
         </div>
@@ -683,6 +776,7 @@ export default function Home() {
                   key={k}
                   onClick={() => {
                     if (k === "contacts") pickContact();
+                    else if (k === "app") setTab("apps");
                     else setInput(T[lang].tilePrompts[k]);
                   }}
                   className="flex flex-col items-center gap-1 rounded-2xl border border-slate-100 bg-white px-2 py-3 shadow transition active:scale-95"
@@ -752,6 +846,26 @@ export default function Home() {
               )}
             </div>
             <div ref={bottomRef} />
+          </>
+        ) : tab === "apps" ? (
+          <>
+            <div className="mb-3 rounded-2xl bg-indigo-50 p-3 text-base leading-relaxed text-indigo-900">{t.appsHint}</div>
+            <div className="grid grid-cols-3 gap-3">
+              {APP_LIST.map((app) => (
+                <button
+                  key={app.name}
+                  onClick={() => openApp(app.scheme, app.web)}
+                  className="flex flex-col items-center gap-2 rounded-3xl border border-slate-100 bg-white px-2 py-5 shadow transition active:scale-95"
+                >
+                  <span className="text-4xl">{app.emoji}</span>
+                  <span className="text-sm font-bold text-slate-700">{app.name}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-4 rounded-2xl bg-amber-50 p-4 text-base leading-relaxed text-amber-900">
+              <span className="font-bold">🔒 </span>
+              {t.settingsNote}
+            </div>
           </>
         ) : (
           <>
